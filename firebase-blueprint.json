@@ -1,0 +1,247 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with role and contact information",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMINISTRADOR", "GERENTE", "VENDEDOR", "OPERATIVO", "CONTADOR"] },
+        "photoURL": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "email", "role"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Business client entity for billing and project management",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "identification": { "type": "string" },
+        "contactName": { "type": "string" },
+        "phone": { "type": "string" },
+        "whatsapp": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "observations": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "name"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Commercial and operational project entity",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "name": { "type": "string" },
+        "clientId": { "type": "string" },
+        "description": { "type": "string" },
+        "invoiceValue": { "type": "number" },
+        "totalCosts": { "type": "number" },
+        "totalPaid": { "type": "number" },
+        "balance": { "type": "number" },
+        "profit": { "type": "number" },
+        "profitMargin": { "type": "number" },
+        "deliveryDate": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["DISEÑO", "PRODUCCIÓN", "INSTALACIÓN", "REVISIÓN", "TERMINADO", "ENTREGADO", "CANCELADO"]
+        },
+        "responsible": { "type": "string" },
+        "observations": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["id", "name", "clientId", "invoiceValue", "status"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Invoice for a project or client",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "invoiceNumber": { "type": "string" },
+        "projectId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "date": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "value": { "type": "number" },
+        "totalPaid": { "type": "number" },
+        "balance": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["PENDIENTE", "ABONO PARCIAL", "PAGADA", "VENCIDA"]
+        },
+        "observations": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "invoiceNumber", "projectId", "clientId", "value", "status"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Payment receipt or deposit registered for a project and invoice",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "projectId": { "type": "string" },
+        "invoiceId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "date": { "type": "string" },
+        "amount": { "type": "number" },
+        "method": {
+          "type": "string",
+          "enum": ["Efectivo", "Transferencia", "PSE", "Tarjeta", "Otro"]
+        },
+        "reference": { "type": "string" },
+        "observations": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["id", "projectId", "amount", "method"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operating or direct cost assigned to a project",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "projectId": { "type": "string" },
+        "date": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "provider": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "observations": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["id", "projectId", "amount", "category"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit trail log for actions and updates",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "projectId": { "type": "string" },
+        "action": { "type": "string" },
+        "details": { "type": "string" },
+        "user": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "action"]
+    },
+    "MonthlyExpense": {
+      "title": "MonthlyExpense",
+      "description": "Monthly recurring and operating company overhead expenses",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "provider": { "type": "string" },
+        "monthYear": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDIENTE", "PAGADO", "VENCIDO"] },
+        "isRecurring": { "type": "boolean" },
+        "recurringDay": { "type": "number" },
+        "paidDate": { "type": "string" },
+        "paidAmount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "paymentReference": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "name", "category", "monthYear", "dueDate", "amount", "status"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "Company and application configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "companyName": { "type": "string" },
+        "nit": { "type": "string" },
+        "phone": { "type": "string" },
+        "whatsapp": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "website": { "type": "string" },
+        "logo": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "companyName"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles and permissions"
+    },
+    "/clients/{clientId}": {
+      "schema": "Client",
+      "description": "Clients directory"
+    },
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Projects managed in the system"
+    },
+    "/invoices/{invoiceId}": {
+      "schema": "Invoice",
+      "description": "Billing invoices and payment status"
+    },
+    "/payments/{paymentId}": {
+      "schema": "Payment",
+      "description": "Payment records and abonos"
+    },
+    "/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Project operational expenses and costs"
+    },
+    "/monthlyExpenses/{expenseId}": {
+      "schema": "MonthlyExpense",
+      "description": "Company recurring monthly operating expenses and overhead"
+    },
+    "/activityLogs/{logId}": {
+      "schema": "ActivityLog",
+      "description": "System activity logs"
+    },
+    "/settings/{settingId}": {
+      "schema": "Settings",
+      "description": "Application and company settings"
+    },
+    "/inventoryProducts/{productId}": {
+      "description": "Multi-tenant inventory products catalog"
+    },
+    "/inventoryCategories/{categoryId}": {
+      "description": "Inventory product categories"
+    },
+    "/inventoryMovements/{movementId}": {
+      "description": "Inventory movements and Kardex audit trail"
+    },
+    "/inventorySuppliers/{supplierId}": {
+      "description": "Suppliers and vendors directory"
+    },
+    "/inventoryPurchases/{purchaseId}": {
+      "description": "Purchase orders and goods receipt tracking"
+    },
+    "/inventoryWarehouses/{warehouseId}": {
+      "description": "Warehouses and inventory locations"
+    }
+  }
+}

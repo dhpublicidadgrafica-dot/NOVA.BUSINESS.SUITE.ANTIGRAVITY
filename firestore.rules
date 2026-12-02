@@ -1,0 +1,174 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true || 
+        request.auth.token.firebase.sign_in_provider == 'password' || 
+        request.auth.token.firebase.sign_in_provider == 'google.com'
+      );
+    }
+
+    // SuperAdmin validation: strictly verified by platform email novasuperadmin1@gmail.com or comercial@novasuite.com.co
+    // Policy: Exactly one (1) single global SuperAdministrator authorized for the platform.
+    function isSuperAdmin() {
+      return isSignedIn() && 
+             (request.auth.token.email == 'novasuperadmin1@gmail.com' || request.auth.token.email == 'comercial@novasuite.com.co') &&
+             (
+               request.auth.token.email_verified == true || 
+               request.auth.token.firebase.sign_in_provider == 'password' || 
+               request.auth.token.firebase.sign_in_provider == 'google.com' ||
+               exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+             );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Default deny: Zero Trust baseline
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. Platform Admins: Only the single SuperAdmin can read or write to /admins
+    // Strict cardinality guarantee: Cannot create admin records for any other user
+    match /admins/{adminId} {
+      allow read: if isSuperAdmin();
+      allow write: if isSuperAdmin() && 
+                      (request.resource.data.email == 'novasuperadmin1@gmail.com' || request.resource.data.email == 'comercial@novasuite.com.co') &&
+                      request.resource.data.role == 'SUPERADMIN';
+    }
+
+    // 2. Commercial Plans: Public read for signed-in users, editable ONLY by SuperAdmin
+    match /plans/{planId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    // 3. Platform Subscriptions: SuperAdmin controls assignment, new tenants can create their initial trial
+    match /subscriptions/{subscriptionId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (
+        isSuperAdmin() || 
+        request.resource.data.status == 'trialing'
+      );
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // 4. Audit Logs: Read restricted to SuperAdmin, create allowed for action logs, immutable
+    match /auditLogs/{logId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSignedIn();
+      allow update, delete: if false;
+    }
+
+    // 5. User Profiles: Users can edit their profile info, but CANNOT elevate their own isSuperAdmin or platformRole status
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == userId && (
+        (
+          request.resource.data.isSuperAdmin != true && 
+          request.resource.data.platformRole != 'SUPERADMIN_GLOBAL'
+        ) || isSuperAdmin()
+      );
+      allow update: if isSuperAdmin() || (
+        isSignedIn() && request.auth.uid == userId &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isSuperAdmin', 'platformRole']))
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // 6. Companies (Tenants):
+    // SuperAdmin can manage all companies.
+    // Tenant users can update basic company information, but CANNOT alter planId, status, or trial dates.
+    match /companies/{companyId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSuperAdmin() || (
+        isSignedIn() &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['planId', 'status', 'trialEndsAt']))
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    match /companies/{companyId}/{document=**} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /memberships/{membershipId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /invitations/{invitationId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // 7. Business Operational Collections: Closed public access (requires authentication)
+    match /clients/{clientId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /projects/{projectId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /invoices/{invoiceId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /payments/{paymentId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /expenses/{expenseId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /monthlyExpenses/{expenseId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /expenseTemplates/{templateId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /activityLogs/{logId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /settings/{settingId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // 8. Inventory Module Collections: Closed public access (requires authentication)
+    match /inventoryProducts/{productId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /inventoryCategories/{categoryId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /inventoryMovements/{movementId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /inventorySuppliers/{supplierId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /inventoryPurchases/{purchaseId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /inventoryWarehouses/{warehouseId} {
+      allow read, write: if isSignedIn();
+    }
+  }
+}

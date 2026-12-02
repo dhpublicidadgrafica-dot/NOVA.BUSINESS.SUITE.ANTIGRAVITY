@@ -1,0 +1,6 @@
+{
+  "name": "NOVA BUSINESS SUITE",
+  "description": "Gestión inteligente de proyectos y finanzas empresariales, facturación, pagos, costos y análisis de resultados.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
