@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { HashRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth, PRIMARY_SUPERADMIN_UID, isSuperAdminEmail } from '@/src/context/AuthContext';
 import { ThemeProvider } from '@/src/context/ThemeContext';
 import { ToastProvider } from '@/src/context/ToastContext';
@@ -76,6 +76,7 @@ const SuperAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
     reloadUserVerificationStatus 
   } = useAuth();
   const { isSuperAdmin, loadingTenant } = useTenant();
+  const navigate = useNavigate();
   const [sendingEmail, setSendingEmail] = React.useState(false);
   const [reloading, setReloading] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
@@ -203,14 +204,17 @@ const SuperAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
           <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
             <button
-              onClick={() => window.location.href = '/dashboard'}
+              onClick={() => navigate('/dashboard', { replace: true })}
               className="text-xs text-slate-400 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Ir al Panel de Empresa</span>
             </button>
             <button
-              onClick={() => logout()}
+              onClick={async () => {
+                await logout();
+                navigate('/login', { replace: true });
+              }}
               className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -263,7 +267,7 @@ const SuperAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <button
             onClick={async () => {
               await logout();
-              window.location.href = '/login';
+              navigate('/login', { replace: true });
             }}
             className="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shadow-blue-600/20"
           >
@@ -271,7 +275,7 @@ const SuperAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <span>Cerrar Sesión e Ingresar como SuperAdmin</span>
           </button>
           <button
-            onClick={() => window.location.href = '/dashboard'}
+            onClick={() => navigate('/dashboard', { replace: true })}
             className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center justify-center gap-2 transition-all cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -307,7 +311,7 @@ export default function App() {
         <AuthProvider>
           <TenantProvider>
             <BrandProvider>
-              <BrowserRouter>
+              <HashRouter>
                 <Routes>
                   {/* Public Authentication & Registration Routes */}
                   <Route path="/login" element={<Login />} />
@@ -382,7 +386,7 @@ export default function App() {
                   {/* Fallback route */}
                   <Route path="*" element={<Navigate to="/dashboard" replace />} />
                 </Routes>
-              </BrowserRouter>
+              </HashRouter>
             </BrandProvider>
           </TenantProvider>
         </AuthProvider>

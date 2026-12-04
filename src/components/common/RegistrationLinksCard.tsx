@@ -18,7 +18,7 @@ export const RegistrationLinksCard: React.FC = () => {
   const { addToast } = useToast();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://ais-pre-majacovzzpazz7s4wlf7s2-285183713851.us-east1.run.app';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://app.novasuite.com.co';
 
   const links = [
     {
@@ -27,8 +27,8 @@ export const RegistrationLinksCard: React.FC = () => {
       subtitle: 'El cliente ingresa y puede comparar y elegir cualquiera de los 3 planes disponibles.',
       badge: 'Abierto / Todos los Planes',
       badgeColor: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300',
-      url: `${origin}/register`,
-      path: '/register'
+      url: `${origin}/#/register`,
+      path: '/#/register'
     },
     {
       key: 'essential',
@@ -36,26 +36,26 @@ export const RegistrationLinksCard: React.FC = () => {
       subtitle: 'Preselecciona el plan básico para gestión operativa, clientes, proyectos y facturación.',
       badge: 'Plan Essential',
       badgeColor: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300',
-      url: `${origin}/register?plan=plan-essential`,
-      path: '/register?plan=plan-essential'
+      url: `${origin}/#/register?plan=plan-essential`,
+      path: '/#/register?plan=plan-essential'
     },
     {
       key: 'business',
       title: 'Registro Directo Plan Business ($99.900/mes)',
-      subtitle: 'Preselecciona el plan recomendado con control de costos, gastos fijos y balance financiero.',
+      subtitle: 'Preselecciona el plan recomendado con ventas, inventario completo y gastos fijos mensuales.',
       badge: 'Plan Business (Recomendado)',
       badgeColor: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-      url: `${origin}/register?plan=plan-business`,
-      path: '/register?plan=plan-business'
+      url: `${origin}/#/register?plan=plan-business`,
+      path: '/#/register?plan=plan-business'
     },
     {
       key: 'enterprise',
       title: 'Registro Directo Plan Enterprise ($249.900/mes)',
-      subtitle: 'Preselecciona el plan corporativo completo con centro de reportes y multi-bodegas.',
+      subtitle: 'Preselecciona el plan corporativo completo con costos de proyectos, balance, reportes y RBAC.',
       badge: 'Plan Enterprise',
       badgeColor: 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300',
-      url: `${origin}/register?plan=plan-enterprise`,
-      path: '/register?plan=plan-enterprise'
+      url: `${origin}/#/register?plan=plan-enterprise`,
+      path: '/#/register?plan=plan-enterprise'
     }
   ];
 

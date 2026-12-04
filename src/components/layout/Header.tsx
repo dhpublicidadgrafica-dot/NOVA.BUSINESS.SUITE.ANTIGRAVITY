@@ -170,7 +170,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => {
-              const url = `${window.location.origin}/register`;
+              const url = `${window.location.origin}/#/register`;
               navigator.clipboard.writeText(url);
               addToast('¡Link de registro de empresas copiado al portapapeles!', 'success');
             }}

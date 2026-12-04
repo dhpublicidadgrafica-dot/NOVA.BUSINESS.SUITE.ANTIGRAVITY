@@ -233,16 +233,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           // Directriz de seguridad Fase 2.3.2: PROHIBIDO auto-crear /admins sin autorización previa
         } catch (err) {
-          // Ante error de Firestore al consultar /admins, NUNCA conceder acceso SuperAdmin
-          console.warn('[SEGURIDAD] Error al consultar /admins en Firestore. Acceso privilegiado bloqueado:', err);
+          // Si Firestore falla momentáneamente (p. ej. micro-corte 4G/WiFi al despertar el celular),
+          // preservamos la sesión ya verificada en Firebase Auth sin degradar ni expulsar al usuario.
+          console.warn('[AUTH] Error temporal de red al consultar Firestore; preservando sesión activa:', err);
+          const stored = getStoredSession();
+          const storedMatches = stored && stored.id === currentFbUser.uid ? stored : null;
+          const keepSuper = Boolean(isAuthorizedEmail && isCanonicalSuperAdmin);
           const fallbackProfile: UserProfile = {
             id: currentFbUser.uid,
-            email: currentFbUser.email || '',
-            displayName: currentFbUser.displayName || 'Usuario Corporativo',
-            role: 'COLABORADOR',
-            platformRole: 'USER',
-            isSuperAdmin: false,
-            createdAt: new Date().toISOString(),
+            email: currentFbUser.email || storedMatches?.email || '',
+            displayName: storedMatches?.displayName || currentFbUser.displayName || (keepSuper ? 'SuperAdmin Nova' : 'Usuario Corporativo'),
+            role: keepSuper ? 'ADMINISTRADOR' : (storedMatches?.role || 'ADMINISTRADOR'),
+            platformRole: keepSuper ? 'SUPERADMIN_GLOBAL' : 'USER',
+            isSuperAdmin: keepSuper,
+            currentCompanyId: storedMatches?.currentCompanyId,
+            photoURL: currentFbUser.photoURL || storedMatches?.photoURL || undefined,
+            createdAt: storedMatches?.createdAt || new Date().toISOString(),
             updatedAt: new Date().toISOString()
           };
           setUser(fallbackProfile);
@@ -271,7 +277,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    // Mantener la sesión activa y el token fresco al regresar a la app desde segundo plano en móvil o PC
+    const keepSessionAlive = () => {
+      if (document.visibilityState === 'visible' && auth.currentUser) {
+        auth.currentUser.getIdToken(false).catch(() => {});
+      }
+    };
+    const handleOnline = () => {
+      if (auth.currentUser) {
+        auth.currentUser.getIdToken(false).catch(() => {});
+      }
+    };
+    if (typeof window !== 'undefined') {
+      document.addEventListener('visibilitychange', keepSessionAlive);
+      window.addEventListener('online', handleOnline);
+    }
+
+    return () => {
+      unsubscribe();
+      if (typeof window !== 'undefined') {
+        document.removeEventListener('visibilitychange', keepSessionAlive);
+        window.removeEventListener('online', handleOnline);
+      }
+    };
   }, []);
 
   const loginWithEmail = async (email: string, pass: string, remember: boolean) => {
