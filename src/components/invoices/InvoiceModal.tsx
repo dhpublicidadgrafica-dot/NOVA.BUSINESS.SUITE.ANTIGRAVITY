@@ -5,6 +5,7 @@ import { createInvoice, updateInvoice } from '@/src/services/invoicesService';
 import { subscribeToProducts } from '@/src/services/inventoryService';
 import { useToast } from '@/src/context/ToastContext';
 import { useAuth } from '@/src/context/AuthContext';
+import { useTenant } from '@/src/context/TenantContext';
 import { getTodayDateString } from '@/src/utils/formatters';
 import { AttachmentUploader } from '@/src/components/common/AttachmentUploader';
 import { AttachmentViewerModal } from '@/src/components/common/AttachmentViewerModal';
@@ -26,6 +27,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   clients
 }) => {
   const { user } = useAuth();
+  const { currentCompany } = useTenant();
   const { addToast } = useToast();
 
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -48,9 +50,9 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const [isViewerOpen, setIsViewerOpen] = useState(false);
 
   useEffect(() => {
-    const unsub = subscribeToProducts(setAvailableProducts);
+    const unsub = subscribeToProducts(setAvailableProducts, currentCompany?.id);
     return () => unsub();
-  }, []);
+  }, [currentCompany?.id, isOpen]);
 
   useEffect(() => {
     if (invoiceToEdit) {

@@ -17,6 +17,7 @@ import { subscribeToProducts } from '@/src/services/inventoryService';
 import { registerSale, SaleItemInput } from '@/src/services/salesService';
 import { useToast } from '@/src/context/ToastContext';
 import { useAuth } from '@/src/context/AuthContext';
+import { useTenant } from '@/src/context/TenantContext';
 import { formatMoney, getTodayDateString } from '@/src/utils/formatters';
 import { calculateProfit, calculateProfitMargin, calculateBalance } from '@/src/utils/calculations';
 import { AttachmentUploader } from '@/src/components/common/AttachmentUploader';
@@ -37,6 +38,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
   preselectedClientId
 }) => {
   const { user } = useAuth();
+  const { currentCompany } = useTenant();
   const { addToast } = useToast();
 
   const [clients, setClients] = useState<Client[]>([]);
@@ -93,14 +95,15 @@ export const SaleModal: React.FC<SaleModalProps> = ({
   const [isViewerOpen, setIsViewerOpen] = useState(false);
 
   useEffect(() => {
-    const unsubClients = subscribeToClients(setClients);
-    const unsubProducts = subscribeToProducts(setProducts);
+    const companyId = currentCompany?.id;
+    const unsubClients = subscribeToClients(setClients, companyId);
+    const unsubProducts = subscribeToProducts(setProducts, companyId);
 
     return () => {
       unsubClients();
       unsubProducts();
     };
-  }, []);
+  }, [currentCompany?.id, isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -171,9 +174,9 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       sku: product.sku,
       unit: product.unit || 'UND',
       itemType: 'PRODUCTO',
-      category: product.category || 'General',
+      category: product.categoryName || product.category || 'General',
       quantity: qty,
-      unitCost: product.averageCost || 0,
+      unitCost: product.averageCost || product.purchasePrice || 0,
       unitPrice: unitPrice,
       total: unitPrice * qty,
       deductInventory: true
@@ -303,10 +306,21 @@ export const SaleModal: React.FC<SaleModalProps> = ({
         attachmentUrl: attachment?.dataUrl,
         attachmentName: attachment?.name,
         attachmentType: attachment?.type,
-        attachmentSize: attachment?.size
-      }, user?.displayName);
+        attachmentSize: attachment?.size,
+        companyId: currentCompany?.id
+      }, user?.displayName, currentCompany?.id);
 
-      addToast('¡Venta registrada con éxito!', 'success');
+      if (result.inventoryErrors && result.inventoryErrors.length > 0) {
+        addToast(`Venta registrada con aviso de inventario: ${result.inventoryErrors[0]}`, 'warning');
+      } else if (result.inventoryDeductedCount > 0) {
+        addToast(`¡Venta registrada! Stock descontado en ${result.inventoryDeductedCount} producto(s).`, 'success');
+      } else {
+        addToast('¡Venta registrada con éxito!', 'success');
+      }
+      setItems([]);
+      setSelectedProductId('');
+      setCustomProductPrice('');
+      setProductQuantity(1);
       if (onSaleSuccess) {
         onSaleSuccess(result);
       }

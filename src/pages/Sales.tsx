@@ -29,6 +29,7 @@ import { subscribeToPayments } from '@/src/services/paymentsService';
 import { formatMoney } from '@/src/utils/formatters';
 import { exportToCSV } from '@/src/utils/exportUtils';
 import { useToast } from '@/src/context/ToastContext';
+import { useTenant } from '@/src/context/TenantContext';
 import { SaleModal } from '@/src/components/sales/SaleModal';
 import { SaleReceiptModal } from '@/src/components/sales/SaleReceiptModal';
 import { PaymentModal } from '@/src/components/payments/PaymentModal';
@@ -38,6 +39,7 @@ type SalesPeriodOption = 'THIS_MONTH' | 'TODAY' | 'LAST_7_DAYS' | 'LAST_30_DAYS'
 
 export const Sales: React.FC = () => {
   const { addToast } = useToast();
+  const { currentCompany } = useTenant();
 
   const [allProjects, setAllProjects] = useState<Project[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -66,10 +68,11 @@ export const Sales: React.FC = () => {
   const [selectedClientFilter, setSelectedClientFilter] = useState<string>('ALL');
 
   useEffect(() => {
-    const unsubProjects = subscribeToProjects(setAllProjects);
-    const unsubInvoices = subscribeToInvoices(setInvoices);
-    const unsubClients = subscribeToClients(setClients);
-    const unsubPayments = subscribeToPayments(setPayments);
+    const companyId = currentCompany?.id;
+    const unsubProjects = subscribeToProjects(setAllProjects, companyId);
+    const unsubInvoices = subscribeToInvoices(setInvoices, companyId);
+    const unsubClients = subscribeToClients(setClients, companyId);
+    const unsubPayments = subscribeToPayments(setPayments, companyId);
 
     return () => {
       unsubProjects();
@@ -77,7 +80,7 @@ export const Sales: React.FC = () => {
       unsubClients();
       unsubPayments();
     };
-  }, []);
+  }, [currentCompany?.id]);
 
   // Filter only sales (type === 'sale')
   const sales = useMemo(() => {

@@ -4,6 +4,7 @@ import {
   setDoc, 
   updateDoc, 
   deleteDoc, 
+  getDoc,
   getDocs, 
   query, 
   where, 
@@ -486,41 +487,85 @@ export function subscribeToProducts(
   callback: (products: InventoryProduct[]) => void, 
   companyId?: string
 ): () => void {
-  const activeCompanyId = getActiveCompanyId(companyId);
-  const rawLocal = getLocalStore<InventoryProduct>(LOCAL_PRODUCTS_KEY, []);
-  const cleanedLocal = stripDemoProducts(rawLocal);
-  if (cleanedLocal.length !== rawLocal.length) {
-    setLocalStore(LOCAL_PRODUCTS_KEY, cleanedLocal);
-  }
-  const filtered = cleanedLocal.filter(p => p.companyId === activeCompanyId || (!p.companyId && activeCompanyId === 'comp-dh-publicidad'));
-  callback(filtered);
+  const resolveCompanyId = () => getActiveCompanyId(companyId);
 
-  const unsubscribe = subscribeWhenAuthenticated(() => {
-    const q = query(collection(db, PRODUCTS_COLLECTION), where('companyId', '==', activeCompanyId));
-    return onSnapshot(
-      q,
-      (snapshot) => {
-        if (snapshot.empty && snapshot.metadata.fromCache) return;
-        const allCloud = snapshot.docs.map(d => ({ id: d.id, ...d.data() })) as InventoryProduct[];
-
-        // Automatically remove legacy demo products from Firestore if still present
-        allCloud
-          .filter(p => LEGACY_DEMO_PRODUCT_IDS.has(p.id))
-          .forEach(p => {
-            deleteDoc(doc(db, PRODUCTS_COLLECTION, p.id)).catch(() => {});
-          });
-
-        const list = stripDemoProducts(allCloud);
-        list.sort((a, b) => a.name.localeCompare(b.name));
-        setLocalStore(LOCAL_PRODUCTS_KEY, list);
-        callback(list);
-      },
-      (err) => console.warn('Products onSnapshot fallback:', err)
+  const emitLocal = () => {
+    const activeCompanyId = resolveCompanyId();
+    const rawLocal = getLocalStore<InventoryProduct>(LOCAL_PRODUCTS_KEY, []);
+    const cleanedLocal = stripDemoProducts(rawLocal);
+    if (cleanedLocal.length !== rawLocal.length) {
+      setLocalStore(LOCAL_PRODUCTS_KEY, cleanedLocal);
+    }
+    const filtered = cleanedLocal.filter(
+      p => p.companyId === activeCompanyId || (!p.companyId && activeCompanyId === 'comp-dh-publicidad')
     );
-  });
+    filtered.sort((a, b) => a.name.localeCompare(b.name));
+    callback(filtered);
+  };
+
+  emitLocal();
+
+  let unsubscribeCloud: (() => void) | null = null;
+  let isDisposed = false;
+
+  const attachCloud = () => {
+    if (unsubscribeCloud) {
+      unsubscribeCloud();
+      unsubscribeCloud = null;
+    }
+    if (isDisposed) return;
+
+    const activeCompanyId = resolveCompanyId();
+    unsubscribeCloud = subscribeWhenAuthenticated(() => {
+      const q = query(collection(db, PRODUCTS_COLLECTION), where('companyId', '==', activeCompanyId));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          if (snapshot.empty && snapshot.metadata.fromCache) return;
+          const allCloud = snapshot.docs.map(d => ({ id: d.id, ...d.data() })) as InventoryProduct[];
+
+          // Automatically remove legacy demo products from Firestore if still present
+          allCloud
+            .filter(p => LEGACY_DEMO_PRODUCT_IDS.has(p.id))
+            .forEach(p => {
+              deleteDoc(doc(db, PRODUCTS_COLLECTION, p.id)).catch(() => {});
+            });
+
+          const list = stripDemoProducts(allCloud);
+          list.sort((a, b) => a.name.localeCompare(b.name));
+
+          // Preserve products cached from other companies when updating local store
+          const existingLocal = stripDemoProducts(getLocalStore<InventoryProduct>(LOCAL_PRODUCTS_KEY, []));
+          const others = existingLocal.filter(p => p.companyId && p.companyId !== activeCompanyId);
+          setLocalStore(LOCAL_PRODUCTS_KEY, [...list, ...others]);
+
+          callback(list);
+        },
+        (err) => console.warn('Products onSnapshot fallback:', err)
+      );
+    });
+  };
+
+  attachCloud();
+
+  const onCompanySwitch = () => {
+    emitLocal();
+    if (!companyId) {
+      attachCloud();
+    }
+  };
+  const onLocalUpdate = () => emitLocal();
+
+  window.addEventListener('nova_company_switched', onCompanySwitch);
+  window.addEventListener('nova_inventory_products_updated', onLocalUpdate);
 
   return () => {
-    unsubscribe();
+    isDisposed = true;
+    window.removeEventListener('nova_company_switched', onCompanySwitch);
+    window.removeEventListener('nova_inventory_products_updated', onLocalUpdate);
+    if (unsubscribeCloud) {
+      unsubscribeCloud();
+    }
   };
 }
 
@@ -829,9 +874,21 @@ export async function registerMovement(
     }
   }
 
-  // Fetch product
+  // Fetch product (local cache first, fallback to Firestore so sales/invoices always find real cloud products)
   const products = getLocalProducts(activeCompanyId);
-  const product = products.find(p => p.id === input.productId);
+  let product = products.find(p => p.id === input.productId);
+  if (!product) {
+    try {
+      const snap = await getDoc(doc(db, PRODUCTS_COLLECTION, input.productId));
+      if (snap.exists()) {
+        product = { id: snap.id, ...snap.data() } as InventoryProduct;
+        const existingLocal = getLocalStore<InventoryProduct>(LOCAL_PRODUCTS_KEY, []);
+        setLocalStore(LOCAL_PRODUCTS_KEY, [product, ...existingLocal.filter(p => p.id !== product!.id)]);
+      }
+    } catch (err) {
+      console.warn('Firestore product lookup fallback failed:', err);
+    }
+  }
   if (!product) {
     return { success: false, error: 'Producto no encontrado' };
   }
