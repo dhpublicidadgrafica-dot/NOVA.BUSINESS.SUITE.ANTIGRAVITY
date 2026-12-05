@@ -350,26 +350,26 @@ export const InventoryReportsTab: React.FC<InventoryReportsTabProps> = ({
                     const itemSaleVal = p.currentStock * p.salePrice;
 
                     return (
-                      <tr key={p.id} className="hover:bg-slate-50/50">
+                      <tr key={p.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
                         <td className="py-2.5 px-3 font-mono text-blue-600 dark:text-blue-400 font-bold">
                           {p.sku}
                         </td>
                         <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">
                           {p.name}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-500">
+                        <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400">
                           {p.categoryName || 'General'}
                         </td>
-                        <td className="py-2.5 px-3 text-center font-bold font-mono">
+                        <td className="py-2.5 px-3 text-center font-bold font-mono text-slate-900 dark:text-white">
                           {p.currentStock} {p.unit}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono">
+                        <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-200">
                           ${(p.averageCost || p.purchasePrice).toLocaleString('es-CO')}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono font-bold text-indigo-600 dark:text-indigo-400">
                           ${itemCostVal.toLocaleString('es-CO')}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono">
+                        <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-200">
                           ${p.salePrice.toLocaleString('es-CO')}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono font-bold text-blue-600 dark:text-blue-400">
@@ -432,10 +432,10 @@ export const InventoryReportsTab: React.FC<InventoryReportsTabProps> = ({
                         <tbody className="divide-y divide-slate-200/60 dark:divide-slate-700/60">
                           {group.items.map(m => (
                             <tr key={m.id}>
-                              <td className="py-1 font-medium">{m.productName} ({m.sku})</td>
-                              <td className="py-1 text-center font-mono font-bold">{m.quantity}</td>
-                              <td className="py-1 text-right font-mono">${m.unitCost.toLocaleString('es-CO')}</td>
-                              <td className="py-1 text-right font-mono font-bold">${m.totalCost.toLocaleString('es-CO')}</td>
+                              <td className="py-1 font-medium text-slate-900 dark:text-white">{m.productName} ({m.sku})</td>
+                              <td className="py-1 text-center font-mono font-bold text-slate-900 dark:text-white">{m.quantity}</td>
+                              <td className="py-1 text-right font-mono text-slate-700 dark:text-slate-200">${m.unitCost.toLocaleString('es-CO')}</td>
+                              <td className="py-1 text-right font-mono font-bold text-indigo-600 dark:text-indigo-400">${m.totalCost.toLocaleString('es-CO')}</td>
                               <td className="py-1 text-slate-400">{m.date}</td>
                             </tr>
                           ))}
@@ -474,23 +474,23 @@ export const InventoryReportsTab: React.FC<InventoryReportsTabProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {rotationData.map((item, idx) => (
-                    <tr key={item.sku} className="hover:bg-slate-50/50">
+                    <tr key={item.sku} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
                       <td className="py-2.5 px-3 font-bold text-slate-400">
                         #{idx + 1}
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-blue-600 font-bold">
+                      <td className="py-2.5 px-3 font-mono text-blue-600 dark:text-blue-400 font-bold">
                         {item.sku}
                       </td>
                       <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">
                         {item.name}
                       </td>
-                      <td className="py-2.5 px-3 text-center font-bold font-mono text-rose-600">
+                      <td className="py-2.5 px-3 text-center font-bold font-mono text-rose-600 dark:text-rose-400">
                         {item.unitsOut} {item.unit}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold">
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">
                         ${item.costOut.toLocaleString('es-CO')}
                       </td>
-                      <td className="py-2.5 px-3 text-center font-mono font-bold">
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-700 dark:text-slate-200">
                         {item.currentStock} {item.unit}
                       </td>
                     </tr>
@@ -516,7 +516,7 @@ export const InventoryReportsTab: React.FC<InventoryReportsTabProps> = ({
                   type="month"
                   value={datePeriod}
                   onChange={(e) => setDatePeriod(e.target.value)}
-                  className="px-2 py-1 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                  className="px-2 py-1 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 rounded"
                 />
               </div>
             </div>
@@ -536,12 +536,12 @@ export const InventoryReportsTab: React.FC<InventoryReportsTabProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {purchasesData.map((po) => (
-                    <tr key={po.id} className="hover:bg-slate-50/50">
-                      <td className="py-2.5 px-3 font-mono font-bold text-blue-600">{po.orderNumber}</td>
+                    <tr key={po.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                      <td className="py-2.5 px-3 font-mono font-bold text-blue-600 dark:text-blue-400">{po.orderNumber}</td>
                       <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{po.supplierName}</td>
-                      <td className="py-2.5 px-3 text-slate-500">{po.date}</td>
-                      <td className="py-2.5 px-3 text-right font-mono">${po.subtotal.toLocaleString('es-CO')}</td>
-                      <td className="py-2.5 px-3 text-right font-mono">${po.taxTotal.toLocaleString('es-CO')}</td>
+                      <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400">{po.date}</td>
+                      <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-200">${po.subtotal.toLocaleString('es-CO')}</td>
+                      <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-200">${po.taxTotal.toLocaleString('es-CO')}</td>
                       <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">${po.total.toLocaleString('es-CO')}</td>
                       <td className="py-2.5 px-3 text-center font-bold text-[10px]">
                         <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
@@ -590,7 +590,7 @@ export const InventoryReportsTab: React.FC<InventoryReportsTabProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {adjustmentsData.map((m) => (
-                    <tr key={m.id} className="hover:bg-slate-50/50">
+                    <tr key={m.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
                       <td className="py-2.5 px-3 font-bold text-[10px]">
                         <span className={`px-2 py-0.5 rounded-full ${
                           m.type.includes('POSITIVO') ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' :
@@ -604,11 +604,17 @@ export const InventoryReportsTab: React.FC<InventoryReportsTabProps> = ({
                         <span className="font-semibold text-slate-900 dark:text-white block">{m.productName}</span>
                         <span className="text-[10px] text-slate-400 font-mono">Ref: {m.sku}</span>
                       </td>
-                      <td className="py-2.5 px-3 text-center font-bold font-mono">{m.quantity}</td>
-                      <td className="py-2.5 px-3 text-right font-mono">${m.unitCost.toLocaleString('es-CO')}</td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold">${m.totalCost.toLocaleString('es-CO')}</td>
+                      <td className="py-2.5 px-3 text-center font-bold font-mono text-slate-900 dark:text-white">
+                        {m.quantity ?? 0}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-200">
+                        ${(Number(m.unitCost) || 0).toLocaleString('es-CO')}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        ${(Number(m.totalCost) || 0).toLocaleString('es-CO')}
+                      </td>
                       <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 max-w-xs truncate">{m.reason}</td>
-                      <td className="py-2.5 px-3 text-slate-500">{m.userName || 'Sistema'}</td>
+                      <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400">{m.userName || 'Sistema'}</td>
                       <td className="py-2.5 px-3 text-slate-400 font-mono">{m.date}</td>
                     </tr>
                   ))}
