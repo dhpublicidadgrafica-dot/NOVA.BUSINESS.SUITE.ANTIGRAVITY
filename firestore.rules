@@ -170,5 +170,39 @@ service cloud.firestore {
     match /inventoryWarehouses/{warehouseId} {
       allow read, write: if isSignedIn();
     }
+
+    // 9. NOVA Platform SuperAdmin Financial & SaaS Collections (Strictly restricted to SuperAdmin)
+    match /company_requests/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /nova_platform_sales/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /nova_platform_payments/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /nova_portfolio_records/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /nova_platform_invoices/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /nova_platform_expenses/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /nova_financial_summaries/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /nova_platform_settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
   }
 }
