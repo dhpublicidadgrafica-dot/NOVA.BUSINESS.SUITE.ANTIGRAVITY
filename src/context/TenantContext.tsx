@@ -31,6 +31,7 @@ import {
   subscribeToCompanyRoles,
   DEFAULT_COMPANY_ROLES
 } from '@/src/services/saasService';
+import { clearOperationalCaches } from '@/src/services/localDataStore';
 
 interface TenantContextType {
   currentCompany: Company | null;
@@ -301,6 +302,8 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [activePlanId]);
 
   const switchCompany = async (companyId: string) => {
+    // Wipe previous tenant's cached operational records from localStorage immediately
+    clearOperationalCaches();
     localStorage.setItem(ACTIVE_COMPANY_KEY, companyId);
     if (isSuperAdmin) {
       if (companyId === SUPERADMIN_OFFICIAL_COMPANY_ID) {

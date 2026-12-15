@@ -534,10 +534,8 @@ export function subscribeToProducts(
           const list = stripDemoProducts(allCloud);
           list.sort((a, b) => a.name.localeCompare(b.name));
 
-          // Preserve products cached from other companies when updating local store
-          const existingLocal = stripDemoProducts(getLocalStore<InventoryProduct>(LOCAL_PRODUCTS_KEY, []));
-          const others = existingLocal.filter(p => p.companyId && p.companyId !== activeCompanyId);
-          setLocalStore(LOCAL_PRODUCTS_KEY, [...list, ...others]);
+          // Strictly cache ONLY the active company's products in localStorage
+          setLocalStore(LOCAL_PRODUCTS_KEY, list);
 
           callback(list);
         },

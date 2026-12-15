@@ -496,6 +496,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     profile.currentCompanyId = company.id;
     localStorage.setItem('nova_active_company_id', company.id);
+    setDoc(doc(db, 'users', uid), { currentCompanyId: company.id, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
 
     // Save account in local resilient registry (never saving plain text passwords)
     saveStoredAccount({

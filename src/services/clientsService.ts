@@ -34,57 +34,71 @@ export function subscribeToClients(callback: (clients: Client[]) => void, compan
   // 1. Immediately provide local data filtered by active company
   refreshFromLocal();
 
-  // 2. Listen to local event dispatches
+  // 2. Listen to local event dispatches and re-attach cloud query on company switch
   const onLocalUpdate = () => refreshFromLocal();
   window.addEventListener('nova_clients_updated', onLocalUpdate);
-  window.addEventListener('nova_company_switched', onLocalUpdate);
 
-  const unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
-    const colRef = collection(db, COLLECTION_NAME);
-    return onSnapshot(
-      colRef,
-      (snapshot) => {
-        if (snapshot.empty && snapshot.metadata.fromCache) return;
-        const active = getActiveCompanyId();
-        const firestoreClients = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as Client[];
+  let unsubscribeSnapshot: (() => void) | null = null;
+  let isDisposed = false;
 
-        saveLocalClients(firestoreClients);
+  const attachCloud = () => {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+    if (isDisposed) return;
 
-        const filtered = firestoreClients.filter(c => 
-          c.companyId === active || 
-          (!c.companyId && active === 'comp-dh-publicidad')
-        );
-        filtered.sort((a, b) => a.name.localeCompare(b.name));
-        callback(filtered);
-      },
-      (error) => {
-        console.warn('Realtime clients sync fallback:', error);
-      }
-    );
-  });
+    const active = getActiveCompanyId();
+    unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', active));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          if (snapshot.empty && snapshot.metadata.fromCache) return;
+          const firestoreClients = snapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          })) as Client[];
+
+          firestoreClients.sort((a, b) => a.name.localeCompare(b.name));
+          // Strictly cache ONLY the active company's records in localStorage
+          saveLocalClients(firestoreClients);
+          callback(firestoreClients);
+        },
+        (error) => {
+          console.warn('Realtime clients sync fallback:', error);
+        }
+      );
+    });
+  };
+
+  attachCloud();
+
+  const onCompanySwitch = () => {
+    refreshFromLocal();
+    if (!companyId) {
+      attachCloud();
+    }
+  };
+  window.addEventListener('nova_company_switched', onCompanySwitch);
 
   return () => {
+    isDisposed = true;
     window.removeEventListener('nova_clients_updated', onLocalUpdate);
-    window.removeEventListener('nova_company_switched', onLocalUpdate);
-    unsubscribeSnapshot();
+    window.removeEventListener('nova_company_switched', onCompanySwitch);
+    if (unsubscribeSnapshot) unsubscribeSnapshot();
   };
 }
 
 export async function getClients(companyId?: string): Promise<Client[]> {
   const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
   try {
-    const snapshot = await getDocs(collection(db, COLLECTION_NAME));
+    const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', activeCompanyId));
+    const snapshot = await getDocs(q);
     const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Client[];
+    list.sort((a, b) => a.name.localeCompare(b.name));
     saveLocalClients(list);
-    const filtered = list.filter(c => 
-      c.companyId === activeCompanyId || 
-      (!c.companyId && activeCompanyId === 'comp-dh-publicidad')
-    );
-    filtered.sort((a, b) => a.name.localeCompare(b.name));
-    return filtered;
+    return list;
   } catch {}
   return getLocalClients().filter(c => c.companyId === activeCompanyId || (!c.companyId && activeCompanyId === 'comp-dh-publicidad'));
 }

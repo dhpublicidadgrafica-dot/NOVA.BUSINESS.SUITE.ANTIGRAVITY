@@ -36,64 +36,81 @@ export function subscribeToExpenses(callback: (expenses: Expense[]) => void, com
   // 2. Local reactive listeners
   const onLocalUpdate = () => refreshFromLocal();
   window.addEventListener('nova_expenses_updated', onLocalUpdate);
-  window.addEventListener('nova_company_switched', onLocalUpdate);
 
-  const unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
-    const colRef = collection(db, COLLECTION_NAME);
-    return onSnapshot(
-      colRef,
-      (snapshot) => {
-        if (snapshot.empty && snapshot.metadata.fromCache) return;
-        const active = getActiveCompanyId();
-        const firestoreExpenses = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as Expense[];
+  let unsubscribeSnapshot: (() => void) | null = null;
+  let isDisposed = false;
 
-        saveLocalExpenses(firestoreExpenses);
+  const attachCloud = () => {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+    if (isDisposed) return;
 
-        const filtered = firestoreExpenses.filter(e => 
-          e.companyId === active || 
-          (!e.companyId && active === 'comp-dh-publicidad')
-        );
-        filtered.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-        callback(filtered);
-      },
-      (error) => {
-        console.warn('Realtime expenses sync fallback:', error);
-      }
-    );
-  });
+    const active = getActiveCompanyId();
+    unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', active));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          if (snapshot.empty && snapshot.metadata.fromCache) return;
+          const firestoreExpenses = snapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          })) as Expense[];
+
+          firestoreExpenses.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+          // Strictly cache ONLY the active company's expenses in localStorage
+          saveLocalExpenses(firestoreExpenses);
+          callback(firestoreExpenses);
+        },
+        (error) => {
+          console.warn('Realtime expenses sync fallback:', error);
+        }
+      );
+    });
+  };
+
+  attachCloud();
+
+  const onCompanySwitch = () => {
+    refreshFromLocal();
+    if (!companyId) {
+      attachCloud();
+    }
+  };
+  window.addEventListener('nova_company_switched', onCompanySwitch);
 
   return () => {
+    isDisposed = true;
     window.removeEventListener('nova_expenses_updated', onLocalUpdate);
-    window.removeEventListener('nova_company_switched', onLocalUpdate);
-    unsubscribeSnapshot();
+    window.removeEventListener('nova_company_switched', onCompanySwitch);
+    if (unsubscribeSnapshot) unsubscribeSnapshot();
   };
 }
 
 export async function getExpenses(companyId?: string): Promise<Expense[]> {
   const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
   try {
-    const snapshot = await getDocs(collection(db, COLLECTION_NAME));
+    const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', activeCompanyId));
+    const snapshot = await getDocs(q);
     const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Expense[];
+    list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     saveLocalExpenses(list);
-    const filtered = list.filter(e => 
-      e.companyId === activeCompanyId || 
-      (!e.companyId && activeCompanyId === 'comp-dh-publicidad')
-    );
-    filtered.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    return filtered;
+    return list;
   } catch {}
   return getLocalExpenses().filter(e => e.companyId === activeCompanyId || (!e.companyId && activeCompanyId === 'comp-dh-publicidad'));
 }
 
-export async function getExpensesByProject(projectId: string): Promise<Expense[]> {
+export async function getExpensesByProject(projectId: string, companyId?: string): Promise<Expense[]> {
+  const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
   try {
     if (auth.currentUser) {
-      const q = query(collection(db, COLLECTION_NAME), where('projectId', '==', projectId));
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', activeCompanyId));
       const snap = await getDocs(q);
-      return snap.docs.map(d => ({ id: d.id, ...d.data() })) as Expense[];
+      return snap.docs
+        .map(d => ({ id: d.id, ...d.data() }) as Expense)
+        .filter(e => e.projectId === projectId);
     }
   } catch {}
   const local = getLocalExpenses();

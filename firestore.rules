@@ -2,33 +2,69 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // -------------------------------------------------------------------------
+    // SECURITY HELPERS — STRICT MULTI-TENANT ISOLATION (ZERO TRUST BASELINE)
+    // -------------------------------------------------------------------------
+
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isVerified() {
-      return isSignedIn() && (
-        request.auth.token.email_verified == true || 
-        request.auth.token.firebase.sign_in_provider == 'password' || 
-        request.auth.token.firebase.sign_in_provider == 'google.com'
-      );
-    }
-
-    // SuperAdmin validation: strictly verified by platform email novasuperadmin1@gmail.com or comercial@novasuite.com.co
-    // Policy: Exactly one (1) single global SuperAdministrator authorized for the platform.
+    // SuperAdmin validation: strictly verified by official platform emails
     function isSuperAdmin() {
-      return isSignedIn() && 
-             (request.auth.token.email == 'novasuperadmin1@gmail.com' || request.auth.token.email == 'comercial@novasuite.com.co') &&
+      return isSignedIn() &&
+             request.auth.token.email != null &&
+             (request.auth.token.email.lower() == 'novasuperadmin1@gmail.com' || request.auth.token.email.lower() == 'comercial@novasuite.com.co') &&
              (
-               request.auth.token.email_verified == true || 
-               request.auth.token.firebase.sign_in_provider == 'password' || 
+               request.auth.token.email_verified == true ||
+               request.auth.token.firebase.sign_in_provider == 'password' ||
                request.auth.token.firebase.sign_in_provider == 'google.com' ||
                exists(/databases/$(database)/documents/admins/$(request.auth.uid))
              );
     }
 
-    function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    // Server-side verification that the authenticated user belongs to company `cid`
+    // Uses ONLY unforgeable server documents (/memberships/{uid}_{cid} or /companies/{cid}.ownerUid)
+    function belongsToCompany(cid) {
+      return isSuperAdmin() || (
+        isSignedIn() &&
+        cid is string &&
+        cid.size() > 0 && (
+          exists(/databases/$(database)/documents/memberships/$(request.auth.uid + '_' + cid)) ||
+          (
+            exists(/databases/$(database)/documents/companies/$(cid)) &&
+            get(/databases/$(database)/documents/companies/$(cid)).data.ownerUid == request.auth.uid
+          )
+        )
+      );
+    }
+
+    // Resolve companyId from deterministic /settings/{settingId} document ID
+    function settingCompanyId(settingId) {
+      return settingId == 'company_config'
+        ? 'comp-dh-publicidad'
+        : (settingId.size() > 9 && settingId[0:9] == 'settings_' ? settingId[9:settingId.size()] : '');
+    }
+
+    // Standard multi-tenant CRUD guards for business collections
+    function canReadTenantDoc() {
+      return isSuperAdmin() || (isSignedIn() && resource != null && belongsToCompany(resource.data.companyId));
+    }
+
+    function canCreateTenantDoc() {
+      return isSuperAdmin() || (isSignedIn() && belongsToCompany(request.resource.data.companyId));
+    }
+
+    function canUpdateTenantDoc() {
+      return isSuperAdmin() || (
+        isSignedIn() &&
+        belongsToCompany(resource.data.companyId) &&
+        request.resource.data.companyId == resource.data.companyId
+      );
+    }
+
+    function canDeleteTenantDoc() {
+      return isSuperAdmin() || (isSignedIn() && belongsToCompany(resource.data.companyId));
     }
 
     // Default deny: Zero Trust baseline
@@ -36,44 +72,50 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // 1. Platform Admins: Only the single SuperAdmin can read or write to /admins
-    // Strict cardinality guarantee: Cannot create admin records for any other user
+    // 1. Platform Admins: Only authorized SuperAdmin can read or write /admins
     match /admins/{adminId} {
       allow read: if isSuperAdmin();
-      allow write: if isSuperAdmin() && 
+      allow write: if isSuperAdmin() &&
                       (request.resource.data.email == 'novasuperadmin1@gmail.com' || request.resource.data.email == 'comercial@novasuite.com.co') &&
                       request.resource.data.role == 'SUPERADMIN';
     }
 
-    // 2. Commercial Plans: Public read for signed-in users, editable ONLY by SuperAdmin
+    // 2. Commercial Plans: Read for signed-in users, editable ONLY by SuperAdmin
     match /plans/{planId} {
       allow read: if isSignedIn();
       allow write: if isSuperAdmin();
     }
 
-    // 3. Platform Subscriptions: SuperAdmin controls assignment, new tenants can create their initial trial
+    // 3. Platform Subscriptions: Strictly scoped to the owning company or SuperAdmin
     match /subscriptions/{subscriptionId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() && (
-        isSuperAdmin() || 
-        request.resource.data.status == 'trialing'
+      allow get: if isSuperAdmin() || (
+        isSignedIn() && (
+          (resource != null && belongsToCompany(resource.data.companyId)) ||
+          (subscriptionId.size() > 4 && subscriptionId[0:4] == 'sub_' && belongsToCompany(subscriptionId[4:subscriptionId.size()]))
+        )
+      );
+      allow list: if isSuperAdmin() || (isSignedIn() && belongsToCompany(resource.data.companyId));
+      allow create: if isSuperAdmin() || (
+        isSignedIn() &&
+        request.resource.data.status == 'trialing' &&
+        belongsToCompany(request.resource.data.companyId)
       );
       allow update, delete: if isSuperAdmin();
     }
 
-    // 4. Audit Logs: Read restricted to SuperAdmin, create allowed for action logs, immutable
+    // 4. Audit Logs: Read restricted to SuperAdmin, immutable after creation
     match /auditLogs/{logId} {
       allow read: if isSuperAdmin();
       allow create: if isSignedIn();
       allow update, delete: if false;
     }
 
-    // 5. User Profiles: Users can edit their profile info, but CANNOT elevate their own isSuperAdmin or platformRole status
+    // 5. User Profiles: Users can ONLY read/edit their own profile, never other users or privilege fields
     match /users/{userId} {
-      allow read: if isSignedIn();
+      allow read: if isSuperAdmin() || (isSignedIn() && request.auth.uid == userId);
       allow create: if isSignedIn() && request.auth.uid == userId && (
         (
-          request.resource.data.isSuperAdmin != true && 
+          request.resource.data.isSuperAdmin != true &&
           request.resource.data.platformRole != 'SUPERADMIN_GLOBAL'
         ) || isSuperAdmin()
       );
@@ -84,91 +126,189 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // 6. Companies (Tenants):
-    // SuperAdmin can manage all companies.
-    // Tenant users can update basic company information, but CANNOT alter planId, status, or trial dates.
+    // 6. Companies (Tenants): Strictly isolated per company; cannot list other companies or alter plan/status
     match /companies/{companyId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
-      allow update: if isSuperAdmin() || (
+      allow get: if isSuperAdmin() || belongsToCompany(companyId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() || (
         isSignedIn() &&
-        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['planId', 'status', 'trialEndsAt']))
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.status == 'trialing'
+      );
+      allow update: if isSuperAdmin() || (
+        belongsToCompany(companyId) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['planId', 'status', 'trialEndsAt', 'ownerUid']))
       );
       allow delete: if isSuperAdmin();
     }
 
+    // Company subcollections (e.g., /companies/{companyId}/settings/roles)
     match /companies/{companyId}/{document=**} {
-      allow read, write: if isSignedIn();
+      allow read, write: if belongsToCompany(companyId);
     }
 
+    // Memberships: Users can read their own or their company's memberships; only company owners/members or SuperAdmin can manage
     match /memberships/{membershipId} {
-      allow read, write: if isSignedIn();
+      allow read: if isSuperAdmin() || (
+        isSignedIn() && (
+          resource.data.uid == request.auth.uid ||
+          (request.auth.token.email != null && resource.data.email == request.auth.token.email.lower()) ||
+          belongsToCompany(resource.data.companyId)
+        )
+      );
+      allow create: if isSuperAdmin() || (
+        isSignedIn() &&
+        belongsToCompany(request.resource.data.companyId) &&
+        membershipId == request.resource.data.uid + '_' + request.resource.data.companyId
+      );
+      allow update: if isSuperAdmin() || (
+        isSignedIn() &&
+        belongsToCompany(resource.data.companyId) &&
+        request.resource.data.companyId == resource.data.companyId
+      );
+      allow delete: if isSuperAdmin() || (
+        isSignedIn() &&
+        belongsToCompany(resource.data.companyId)
+      );
     }
 
+    // Invitations: Scoped to inviting company or invited user's email
     match /invitations/{invitationId} {
-      allow read, write: if isSignedIn();
+      allow read: if isSuperAdmin() || (
+        isSignedIn() && (
+          belongsToCompany(resource.data.companyId) ||
+          (request.auth.token.email != null && resource.data.email == request.auth.token.email.lower())
+        )
+      );
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc() || (
+        isSignedIn() &&
+        request.auth.token.email != null &&
+        resource.data.email == request.auth.token.email.lower() &&
+        request.resource.data.companyId == resource.data.companyId
+      );
+      allow delete: if canDeleteTenantDoc();
     }
 
-    // 7. Business Operational Collections: Closed public access (requires authentication)
+    // 7. Business Operational Collections: STRICT SERVER-SIDE MULTI-TENANT ISOLATION
     match /clients/{clientId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /projects/{projectId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /invoices/{invoiceId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /payments/{paymentId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /expenses/{expenseId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /monthlyExpenses/{expenseId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /expenseTemplates/{templateId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /activityLogs/{logId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /settings/{settingId} {
-      allow read, write: if isSignedIn();
+      allow get: if isSuperAdmin() || (
+        isSignedIn() && (
+          (resource != null && belongsToCompany(resource.data.companyId)) ||
+          belongsToCompany(settingCompanyId(settingId))
+        )
+      );
+      allow list: if isSuperAdmin() || (isSignedIn() && belongsToCompany(resource.data.companyId));
+      allow create: if isSuperAdmin() || (
+        isSignedIn() &&
+        belongsToCompany(request.resource.data.companyId) &&
+        settingCompanyId(settingId) == request.resource.data.companyId
+      );
+      allow update: if isSuperAdmin() || (
+        isSignedIn() &&
+        belongsToCompany(settingCompanyId(settingId)) &&
+        request.resource.data.companyId == settingCompanyId(settingId)
+      );
+      allow delete: if isSuperAdmin();
     }
 
-    // 8. Inventory Module Collections: Closed public access (requires authentication)
+    // 8. Inventory Module Collections: STRICT SERVER-SIDE MULTI-TENANT ISOLATION
     match /inventoryProducts/{productId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /inventoryCategories/{categoryId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /inventoryMovements/{movementId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /inventorySuppliers/{supplierId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /inventoryPurchases/{purchaseId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     match /inventoryWarehouses/{warehouseId} {
-      allow read, write: if isSignedIn();
+      allow read: if canReadTenantDoc();
+      allow create: if canCreateTenantDoc();
+      allow update: if canUpdateTenantDoc();
+      allow delete: if canDeleteTenantDoc();
     }
 
     // 9. NOVA Platform SuperAdmin Financial & SaaS Collections (Strictly restricted to SuperAdmin)

@@ -48,55 +48,68 @@ export function subscribeToProjects(callback: (projects: Project[]) => void, com
   // 2. Listen to local event dispatches for instantaneous multi-tenant reactivity
   const onLocalUpdate = () => refreshFromLocal();
   window.addEventListener('nova_projects_updated', onLocalUpdate);
-  window.addEventListener('nova_company_switched', onLocalUpdate);
 
-  const unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
-    const colRef = collection(db, COLLECTION_NAME);
-    return onSnapshot(
-      colRef,
-      (snapshot) => {
-        if (snapshot.empty && snapshot.metadata.fromCache) return;
-        const active = getActiveCompanyId();
-        const firestoreProjects = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as Project[];
+  let unsubscribeSnapshot: (() => void) | null = null;
+  let isDisposed = false;
 
-        saveLocalProjects(firestoreProjects);
+  const attachCloud = () => {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+    if (isDisposed) return;
 
-        const filtered = firestoreProjects.filter(p => 
-          p.companyId === active || 
-          (!p.companyId && active === 'comp-dh-publicidad')
-        );
-        filtered.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        callback(filtered);
-      },
-      (error) => {
-        console.warn('Realtime projects sync fallback:', error);
-      }
-    );
-  });
+    const active = getActiveCompanyId();
+    unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', active));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          if (snapshot.empty && snapshot.metadata.fromCache) return;
+          const firestoreProjects = snapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          })) as Project[];
+
+          firestoreProjects.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          // Strictly cache ONLY the active company's projects in localStorage
+          saveLocalProjects(firestoreProjects);
+          callback(firestoreProjects);
+        },
+        (error) => {
+          console.warn('Realtime projects sync fallback:', error);
+        }
+      );
+    });
+  };
+
+  attachCloud();
+
+  const onCompanySwitch = () => {
+    refreshFromLocal();
+    if (!companyId) {
+      attachCloud();
+    }
+  };
+  window.addEventListener('nova_company_switched', onCompanySwitch);
 
   return () => {
+    isDisposed = true;
     window.removeEventListener('nova_projects_updated', onLocalUpdate);
-    window.removeEventListener('nova_company_switched', onLocalUpdate);
-    unsubscribeSnapshot();
+    window.removeEventListener('nova_company_switched', onCompanySwitch);
+    if (unsubscribeSnapshot) unsubscribeSnapshot();
   };
 }
 
 export async function getProjects(companyId?: string): Promise<Project[]> {
   const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
   try {
-    const snapshot = await getDocs(collection(db, COLLECTION_NAME));
-    if (!snapshot.empty) {
-      const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Project[];
-      const filtered = list.filter(p => 
-        p.companyId === activeCompanyId || 
-        (!p.companyId && activeCompanyId === 'comp-dh-publicidad')
-      );
-      filtered.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-      return filtered;
-    }
+    const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', activeCompanyId));
+    const snapshot = await getDocs(q);
+    const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Project[];
+    list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    saveLocalProjects(list);
+    return list;
   } catch (e) {}
   return getLocalProjects().filter(p => p.companyId === activeCompanyId || (!p.companyId && activeCompanyId === 'comp-dh-publicidad'));
 }

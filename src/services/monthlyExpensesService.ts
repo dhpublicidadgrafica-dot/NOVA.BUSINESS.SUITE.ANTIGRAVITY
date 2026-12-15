@@ -45,12 +45,13 @@ export function subscribeToMonthlyExpenses(
   monthYearFilter?: string,
   companyId?: string
 ): () => void {
-  const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
+  const getActiveCompanyId = () => companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
 
   // 1. Immediately provide local data filtered by company
   const processList = (list: MonthlyExpense[]) => {
+    const active = getActiveCompanyId();
     const updated = list
-      .filter(item => item.companyId === activeCompanyId || (!item.companyId && activeCompanyId === 'comp-dh-publicidad'))
+      .filter(item => item.companyId === active || (!item.companyId && active === 'comp-dh-publicidad'))
       .map(item => ({
         ...item,
         status: determineMonthlyExpenseStatus(item.status, item.dueDate)
@@ -69,32 +70,54 @@ export function subscribeToMonthlyExpenses(
 
   const onLocalUpdate = () => refreshFromLocal();
   window.addEventListener('nova_monthly_expenses_updated', onLocalUpdate);
-  window.addEventListener('nova_company_switched', onLocalUpdate);
 
-  const unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
-    const colRef = collection(db, COLLECTION_NAME);
-    return onSnapshot(
-      colRef,
-      (snapshot) => {
-        if (snapshot.empty && snapshot.metadata.fromCache) return;
-        const expenses = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as MonthlyExpense[];
-        expenses.sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
-        saveLocalMonthlyExpenses(expenses);
-        callback(processList(expenses));
-      },
-      (error) => {
-        console.warn('Realtime monthly expenses sync fallback:', error);
-      }
-    );
-  });
+  let unsubscribeSnapshot: (() => void) | null = null;
+  let isDisposed = false;
+
+  const attachCloud = () => {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+    if (isDisposed) return;
+
+    const active = getActiveCompanyId();
+    unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', active));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          if (snapshot.empty && snapshot.metadata.fromCache) return;
+          const expenses = snapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          })) as MonthlyExpense[];
+          expenses.sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
+          saveLocalMonthlyExpenses(expenses);
+          callback(processList(expenses));
+        },
+        (error) => {
+          console.warn('Realtime monthly expenses sync fallback:', error);
+        }
+      );
+    });
+  };
+
+  attachCloud();
+
+  const onCompanySwitch = () => {
+    refreshFromLocal();
+    if (!companyId) {
+      attachCloud();
+    }
+  };
+  window.addEventListener('nova_company_switched', onCompanySwitch);
 
   return () => {
+    isDisposed = true;
     window.removeEventListener('nova_monthly_expenses_updated', onLocalUpdate);
-    window.removeEventListener('nova_company_switched', onLocalUpdate);
-    unsubscribeSnapshot();
+    window.removeEventListener('nova_company_switched', onCompanySwitch);
+    if (unsubscribeSnapshot) unsubscribeSnapshot();
   };
 }
 
@@ -271,27 +294,51 @@ export function subscribeToExpenseTemplates(
   callback: (templates: MonthlyExpenseTemplate[]) => void,
   companyId?: string
 ): () => void {
-  const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
-  callback(getExpenseTemplates(activeCompanyId));
+  const getActiveCompanyId = () => companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
+  callback(getExpenseTemplates(getActiveCompanyId()));
 
-  const unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
-    const colRef = collection(db, TEMPLATES_COLLECTION);
-    return onSnapshot(
-      colRef,
-      (snapshot) => {
-        if (snapshot.empty && snapshot.metadata.fromCache) return;
-        const all = snapshot.docs.map(d => ({ id: d.id, ...d.data() })) as MonthlyExpenseTemplate[];
-        saveLocalExpenseTemplates(all);
-        callback(all.filter(t => t.companyId === activeCompanyId || (!t.companyId && activeCompanyId === 'comp-dh-publicidad')));
-      },
-      (error) => {
-        console.warn('Realtime expense templates sync fallback:', error);
-      }
-    );
-  });
+  let unsubscribeSnapshot: (() => void) | null = null;
+  let isDisposed = false;
+
+  const attachCloud = () => {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+    if (isDisposed) return;
+
+    const active = getActiveCompanyId();
+    unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
+      const q = query(collection(db, TEMPLATES_COLLECTION), where('companyId', '==', active));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          if (snapshot.empty && snapshot.metadata.fromCache) return;
+          const list = snapshot.docs.map(d => ({ id: d.id, ...d.data() })) as MonthlyExpenseTemplate[];
+          saveLocalExpenseTemplates(list);
+          callback(list);
+        },
+        (error) => {
+          console.warn('Realtime expense templates sync fallback:', error);
+        }
+      );
+    });
+  };
+
+  attachCloud();
+
+  const onCompanySwitch = () => {
+    callback(getExpenseTemplates(getActiveCompanyId()));
+    if (!companyId) {
+      attachCloud();
+    }
+  };
+  window.addEventListener('nova_company_switched', onCompanySwitch);
 
   return () => {
-    unsubscribeSnapshot();
+    isDisposed = true;
+    window.removeEventListener('nova_company_switched', onCompanySwitch);
+    if (unsubscribeSnapshot) unsubscribeSnapshot();
   };
 }
 

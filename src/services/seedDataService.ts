@@ -5,7 +5,9 @@ import {
   updateDoc,
   deleteDoc, 
   doc,
-  getDoc 
+  getDoc,
+  query,
+  where
 } from 'firebase/firestore';
 import { db } from '@/src/config/firebase';
 import { 
@@ -34,12 +36,15 @@ export async function hasExistingData(): Promise<boolean> {
     return true;
   }
 
-  // Check if Firestore already has projects created from another device (PC, Tablet, Phone)
+  // Check if Firestore already has projects for the active company created from another device
   try {
-    const snap = await getDocs(collection(db, 'projects'));
-    if (!snap.empty) {
-      localStorage.setItem(INITIALIZED_FLAG, 'true');
-      return true;
+    const activeCompanyId = localStorage.getItem('nova_active_company_id');
+    if (activeCompanyId) {
+      const snap = await getDocs(query(collection(db, 'projects'), where('companyId', '==', activeCompanyId)));
+      if (!snap.empty) {
+        localStorage.setItem(INITIALIZED_FLAG, 'true');
+        return true;
+      }
     }
   } catch (e) {
     console.warn('Could not check remote projects:', e);
@@ -187,7 +192,10 @@ export async function clearAllData(companyId?: string): Promise<void> {
       'inventoryWarehouses'
     ];
     for (const colName of collections) {
-      const snap = await getDocs(collection(db, colName));
+      const qRef = companyId
+        ? query(collection(db, colName), where('companyId', '==', companyId))
+        : collection(db, colName);
+      const snap = await getDocs(qRef);
       for (const docItem of snap.docs) {
         const data = docItem.data();
         if (!companyId || data.companyId === companyId) {

@@ -42,50 +42,68 @@ export function subscribeToInvoices(callback: (invoices: Invoice[]) => void, com
   // 2. Local reactive listeners
   const onLocalUpdate = () => refreshFromLocal();
   window.addEventListener('nova_invoices_updated', onLocalUpdate);
-  window.addEventListener('nova_company_switched', onLocalUpdate);
 
-  const unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
-    const colRef = collection(db, COLLECTION_NAME);
-    return onSnapshot(
-      colRef,
-      (snapshot) => {
-        if (snapshot.empty && snapshot.metadata.fromCache) return;
-        const active = getActiveCompanyId();
-        const firestoreInvoices = snapshot.docs.map(doc => {
-          const data = doc.data() as Omit<Invoice, 'id'>;
-          return {
-            id: doc.id,
-            ...data,
-            status: determineInvoiceStatus(data.value, data.totalPaid, data.dueDate)
-          };
-        }) as Invoice[];
+  let unsubscribeSnapshot: (() => void) | null = null;
+  let isDisposed = false;
 
-        saveLocalInvoices(firestoreInvoices);
+  const attachCloud = () => {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+    if (isDisposed) return;
 
-        const filtered = firestoreInvoices.filter(inv => 
-          inv.companyId === active || 
-          (!inv.companyId && active === 'comp-dh-publicidad')
-        );
-        filtered.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        callback(filtered);
-      },
-      (error) => {
-        console.warn('Realtime invoices sync fallback:', error);
-      }
-    );
-  });
+    const active = getActiveCompanyId();
+    unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', active));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          if (snapshot.empty && snapshot.metadata.fromCache) return;
+          const firestoreInvoices = snapshot.docs.map(doc => {
+            const data = doc.data() as Omit<Invoice, 'id'>;
+            return {
+              id: doc.id,
+              ...data,
+              status: determineInvoiceStatus(data.value, data.totalPaid, data.dueDate)
+            };
+          }) as Invoice[];
+
+          firestoreInvoices.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          // Strictly cache ONLY the active company's invoices in localStorage
+          saveLocalInvoices(firestoreInvoices);
+          callback(firestoreInvoices);
+        },
+        (error) => {
+          console.warn('Realtime invoices sync fallback:', error);
+        }
+      );
+    });
+  };
+
+  attachCloud();
+
+  const onCompanySwitch = () => {
+    refreshFromLocal();
+    if (!companyId) {
+      attachCloud();
+    }
+  };
+  window.addEventListener('nova_company_switched', onCompanySwitch);
 
   return () => {
+    isDisposed = true;
     window.removeEventListener('nova_invoices_updated', onLocalUpdate);
-    window.removeEventListener('nova_company_switched', onLocalUpdate);
-    unsubscribeSnapshot();
+    window.removeEventListener('nova_company_switched', onCompanySwitch);
+    if (unsubscribeSnapshot) unsubscribeSnapshot();
   };
 }
 
 export async function getInvoices(companyId?: string): Promise<Invoice[]> {
   const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
   try {
-    const snapshot = await getDocs(collection(db, COLLECTION_NAME));
+    const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', activeCompanyId));
+    const snapshot = await getDocs(q);
     const list = snapshot.docs.map(doc => {
       const data = doc.data() as Omit<Invoice, 'id'>;
       return {
@@ -94,30 +112,29 @@ export async function getInvoices(companyId?: string): Promise<Invoice[]> {
         status: determineInvoiceStatus(data.value, data.totalPaid, data.dueDate)
       };
     }) as Invoice[];
+    list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     saveLocalInvoices(list);
-    const filtered = list.filter(inv => 
-      inv.companyId === activeCompanyId || 
-      (!inv.companyId && activeCompanyId === 'comp-dh-publicidad')
-    );
-    filtered.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-    return filtered;
+    return list;
   } catch {}
   return getLocalInvoices().filter(i => i.companyId === activeCompanyId || (!i.companyId && activeCompanyId === 'comp-dh-publicidad'));
 }
 
-export async function getInvoicesByProject(projectId: string): Promise<Invoice[]> {
+export async function getInvoicesByProject(projectId: string, companyId?: string): Promise<Invoice[]> {
+  const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
   try {
     if (auth.currentUser) {
-      const q = query(collection(db, COLLECTION_NAME), where('projectId', '==', projectId));
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', activeCompanyId));
       const snap = await getDocs(q);
-      return snap.docs.map(d => {
-        const data = d.data() as Omit<Invoice, 'id'>;
-        return {
-          id: d.id,
-          ...data,
-          status: determineInvoiceStatus(data.value, data.totalPaid, data.dueDate)
-        } as Invoice;
-      });
+      return snap.docs
+        .map(d => {
+          const data = d.data() as Omit<Invoice, 'id'>;
+          return {
+            id: d.id,
+            ...data,
+            status: determineInvoiceStatus(data.value, data.totalPaid, data.dueDate)
+          } as Invoice;
+        })
+        .filter(inv => inv.projectId === projectId);
     }
   } catch {}
   const local = getLocalInvoices();

@@ -995,7 +995,7 @@ export function resetAllLocalData(): void {
   localStorage.setItem(LOGS_KEY, JSON.stringify(INITIAL_LOGS));
 }
 
-export function clearAllLocalData(): void {
+export function clearOperationalCaches(): void {
   localStorage.setItem(CLIENTS_KEY, JSON.stringify([]));
   localStorage.setItem(PROJECTS_KEY, JSON.stringify([]));
   localStorage.setItem(INVOICES_KEY, JSON.stringify([]));
@@ -1006,14 +1006,16 @@ export function clearAllLocalData(): void {
   localStorage.setItem(INVENTORY_KEY, JSON.stringify([]));
   localStorage.setItem(INVENTORY_MOVEMENTS_KEY, JSON.stringify([]));
   localStorage.setItem(LOGS_KEY, JSON.stringify([]));
-
-  // Also clear inventory module & tenant operational caches (keep plans & theme untouched)
   localStorage.setItem('nova_inventory_products', JSON.stringify([]));
   localStorage.setItem('nova_inventory_categories', JSON.stringify([]));
   localStorage.setItem('nova_inventory_movements', JSON.stringify([]));
   localStorage.setItem('nova_inventory_suppliers', JSON.stringify([]));
   localStorage.setItem('nova_inventory_purchases', JSON.stringify([]));
   localStorage.setItem('nova_inventory_warehouses', JSON.stringify([]));
+}
+
+export function clearAllLocalData(): void {
+  clearOperationalCaches();
   localStorage.removeItem('nova_saas_companies');
   localStorage.removeItem('nova_saas_memberships');
   localStorage.removeItem('nova_saas_subscriptions');

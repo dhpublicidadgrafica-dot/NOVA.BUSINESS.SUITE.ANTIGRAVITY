@@ -46,67 +46,84 @@ export function subscribeToPayments(callback: (payments: Payment[]) => void, com
   // 2. Local reactive listeners
   const onLocalUpdate = () => refreshFromLocal();
   window.addEventListener('nova_payments_updated', onLocalUpdate);
-  window.addEventListener('nova_company_switched', onLocalUpdate);
 
-  const unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
-    const colRef = collection(db, COLLECTION_NAME);
-    return onSnapshot(
-      colRef,
-      (snapshot) => {
-        if (snapshot.empty && snapshot.metadata.fromCache) return;
-        const active = getActiveCompanyId();
-        const firestorePayments = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as Payment[];
+  let unsubscribeSnapshot: (() => void) | null = null;
+  let isDisposed = false;
 
-        // Deduplicate payments to guarantee zero double entries
-        const deduped = deduplicatePayments(firestorePayments);
-        saveLocalPayments(deduped);
+  const attachCloud = () => {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+    if (isDisposed) return;
 
-        const filtered = deduped.filter(p => 
-          p.companyId === active || 
-          (!p.companyId && active === 'comp-dh-publicidad')
-        );
-        filtered.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        callback(filtered);
-      },
-      (error) => {
-        console.warn('Realtime payments sync fallback:', error);
-      }
-    );
-  });
+    const active = getActiveCompanyId();
+    unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', active));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          if (snapshot.empty && snapshot.metadata.fromCache) return;
+          const firestorePayments = snapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          })) as Payment[];
+
+          // Deduplicate payments to guarantee zero double entries
+          const deduped = deduplicatePayments(firestorePayments);
+          deduped.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          // Strictly cache ONLY the active company's payments in localStorage
+          saveLocalPayments(deduped);
+          callback(deduped);
+        },
+        (error) => {
+          console.warn('Realtime payments sync fallback:', error);
+        }
+      );
+    });
+  };
+
+  attachCloud();
+
+  const onCompanySwitch = () => {
+    refreshFromLocal();
+    if (!companyId) {
+      attachCloud();
+    }
+  };
+  window.addEventListener('nova_company_switched', onCompanySwitch);
 
   return () => {
+    isDisposed = true;
     window.removeEventListener('nova_payments_updated', onLocalUpdate);
-    window.removeEventListener('nova_company_switched', onLocalUpdate);
-    unsubscribeSnapshot();
+    window.removeEventListener('nova_company_switched', onCompanySwitch);
+    if (unsubscribeSnapshot) unsubscribeSnapshot();
   };
 }
 
 export async function getPayments(companyId?: string): Promise<Payment[]> {
   const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
   try {
-    const snapshot = await getDocs(collection(db, COLLECTION_NAME));
+    const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', activeCompanyId));
+    const snapshot = await getDocs(q);
     const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Payment[];
     const deduped = deduplicatePayments(list);
+    deduped.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     saveLocalPayments(deduped);
-    const filtered = deduped.filter(p => 
-      p.companyId === activeCompanyId || 
-      (!p.companyId && activeCompanyId === 'comp-dh-publicidad')
-    );
-    filtered.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-    return filtered;
+    return deduped;
   } catch {}
   return deduplicatePayments(getLocalPayments()).filter(p => p.companyId === activeCompanyId || (!p.companyId && activeCompanyId === 'comp-dh-publicidad'));
 }
 
-export async function getPaymentsByProject(projectId: string): Promise<Payment[]> {
+export async function getPaymentsByProject(projectId: string, companyId?: string): Promise<Payment[]> {
+  const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
   try {
     if (auth.currentUser) {
-      const q = query(collection(db, COLLECTION_NAME), where('projectId', '==', projectId));
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', activeCompanyId));
       const snap = await getDocs(q);
-      const list = snap.docs.map(d => ({ id: d.id, ...d.data() })) as Payment[];
+      const list = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }) as Payment)
+        .filter(p => p.projectId === projectId);
       return deduplicatePayments(list);
     }
   } catch {}

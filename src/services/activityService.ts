@@ -57,45 +57,74 @@ export function subscribeToActivityLogs(
   maxLogs: number = 25,
   companyId?: string
 ): () => void {
-  const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
-  const local = getLocalLogs().filter(l => l.companyId === activeCompanyId || (!l.companyId && activeCompanyId === 'comp-dh-publicidad'));
-  callback(local.slice(0, maxLogs));
+  const getActiveCompanyId = () => companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
 
-  const unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
-    const colRef = collection(db, COLLECTION_NAME);
-    return onSnapshot(
-      colRef,
-      (snapshot) => {
-        if (snapshot.empty && snapshot.metadata.fromCache) return;
-        const logs = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as ActivityLog[];
-        logs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        saveLocalLogs(logs.slice(0, 100));
-        const filtered = logs.filter(l => 
-          l.companyId === activeCompanyId || 
-          (!l.companyId && activeCompanyId === 'comp-dh-publicidad')
-        );
-        callback(filtered.slice(0, maxLogs));
-      },
-      (error) => {
-        console.warn('Realtime activityLogs sync fallback:', error);
-      }
-    );
-  });
+  const emitLocal = () => {
+    const active = getActiveCompanyId();
+    const local = getLocalLogs().filter(l => l.companyId === active || (!l.companyId && active === 'comp-dh-publicidad'));
+    callback(local.slice(0, maxLogs));
+  };
+
+  emitLocal();
+
+  let unsubscribeSnapshot: (() => void) | null = null;
+  let isDisposed = false;
+
+  const attachCloud = () => {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+    if (isDisposed) return;
+
+    const active = getActiveCompanyId();
+    unsubscribeSnapshot = subscribeWhenAuthenticated(() => {
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', active));
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          if (snapshot.empty && snapshot.metadata.fromCache) return;
+          const logs = snapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          })) as ActivityLog[];
+          logs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          saveLocalLogs(logs.slice(0, 100));
+          callback(logs.slice(0, maxLogs));
+        },
+        (error) => {
+          console.warn('Realtime activityLogs sync fallback:', error);
+        }
+      );
+    });
+  };
+
+  attachCloud();
+
+  const onCompanySwitch = () => {
+    emitLocal();
+    if (!companyId) {
+      attachCloud();
+    }
+  };
+  window.addEventListener('nova_company_switched', onCompanySwitch);
 
   return () => {
-    unsubscribeSnapshot();
+    isDisposed = true;
+    window.removeEventListener('nova_company_switched', onCompanySwitch);
+    if (unsubscribeSnapshot) unsubscribeSnapshot();
   };
 }
 
-export async function getProjectActivityLogs(projectId: string): Promise<ActivityLog[]> {
+export async function getProjectActivityLogs(projectId: string, companyId?: string): Promise<ActivityLog[]> {
+  const activeCompanyId = companyId || localStorage.getItem('nova_active_company_id') || 'comp-dh-publicidad';
   try {
     if (auth.currentUser) {
-      const q = query(collection(db, COLLECTION_NAME), where('projectId', '==', projectId));
+      const q = query(collection(db, COLLECTION_NAME), where('companyId', '==', activeCompanyId));
       const snap = await getDocs(q);
-      const logs = snap.docs.map(d => ({ id: d.id, ...d.data() })) as ActivityLog[];
+      const logs = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }) as ActivityLog)
+        .filter(l => l.projectId === projectId);
       logs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
       return logs.slice(0, 50);
     }
